@@ -1,6 +1,7 @@
 package com.example.campusflow.data.preferences
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -15,7 +16,7 @@ import kotlinx.coroutines.flow.map
 val Context.erpDataStore: DataStore<Preferences> by preferencesDataStore(name = "erp_prefs")
 
 data class ErpConnectionConfig(
-    val baseUrl: String = DEFAULT_EMULATOR_BASE_URL,
+    val baseUrl: String = defaultBaseUrl(),
     val bearerToken: String = BuildConfig.DEV_MOCK_ERP_TOKEN,
     val lastSuccessfulSyncMillis: Long = 0L,
     val lastSuccessfulEndpoint: String = ""
@@ -23,6 +24,24 @@ data class ErpConnectionConfig(
     companion object {
         const val DEFAULT_EMULATOR_BASE_URL = "http://10.0.2.2:8000/"
         const val DEFAULT_LOCALHOST_BASE_URL = "http://127.0.0.1:8000/"
+
+        fun isLikelyEmulator(): Boolean {
+            val fingerprint = runCatching { Build.FINGERPRINT }.getOrNull().orEmpty()
+            val model = runCatching { Build.MODEL }.getOrNull().orEmpty()
+            val product = runCatching { Build.PRODUCT }.getOrNull().orEmpty()
+            val hardware = runCatching { Build.HARDWARE }.getOrNull().orEmpty()
+            return fingerprint.startsWith("generic", ignoreCase = true) ||
+                fingerprint.startsWith("unknown", ignoreCase = true) ||
+                model.contains("google_sdk", ignoreCase = true) ||
+                model.contains("Emulator", ignoreCase = true) ||
+                model.contains("Android SDK built for", ignoreCase = true) ||
+                product.contains("sdk", ignoreCase = true) ||
+                hardware.contains("ranchu", ignoreCase = true) ||
+                hardware.contains("goldfish", ignoreCase = true)
+        }
+
+        fun defaultBaseUrl(): String =
+            if (isLikelyEmulator()) DEFAULT_EMULATOR_BASE_URL else DEFAULT_LOCALHOST_BASE_URL
     }
 }
 
@@ -37,7 +56,7 @@ class ErpPreferencesRepository(private val dataStore: DataStore<Preferences>) {
 
     val configFlow: Flow<ErpConnectionConfig> = dataStore.data.map { prefs ->
         ErpConnectionConfig(
-            baseUrl = normalizeBaseUrl(prefs[Keys.BASE_URL] ?: ErpConnectionConfig.DEFAULT_EMULATOR_BASE_URL),
+            baseUrl = normalizeBaseUrl(prefs[Keys.BASE_URL] ?: ErpConnectionConfig.defaultBaseUrl()),
             bearerToken = prefs[Keys.BEARER_TOKEN] ?: BuildConfig.DEV_MOCK_ERP_TOKEN,
             lastSuccessfulSyncMillis = prefs[Keys.LAST_SUCCESS_MILLIS] ?: 0L,
             lastSuccessfulEndpoint = prefs[Keys.LAST_SUCCESS_ENDPOINT] ?: ""

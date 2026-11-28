@@ -270,7 +270,8 @@ fun CampusFlowNavGraph(
                     onNavigateToPersonalTasks = { navController.navigate(Screen.Tasks.route) },
                     onNavigateToPersonalNotes = { navController.navigate(Screen.Notes.route) },
                     onNavigateToPersonalPlanner = { navController.navigate(Screen.Planner.route) },
-                    onNavigateToPersonalQuiz = { navController.navigate(Screen.Quiz.route) }
+                    onNavigateToPersonalQuiz = { navController.navigate(Screen.Quiz.route) },
+                    onNavigateToErpConnection = { navController.navigate(Screen.ErpConnection.route) }
                 )
             }
             composable(Screen.StudentCourses.route) { StudentCoursesScreen() }
@@ -299,7 +300,8 @@ fun CampusFlowNavGraph(
                     onNavigateToPlanner = { navController.navigate(Screen.Planner.route) },
                     onNavigateToQuiz = { navController.navigate(Screen.Quiz.route) },
                     onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
-                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                    onNavigateToErpConnection = { navController.navigate(Screen.ErpConnection.route) }
                 )
             }
 
@@ -311,7 +313,8 @@ fun CampusFlowNavGraph(
                     onNavigateToAssignments = { navController.navigate(Screen.TeacherAssignments.route) },
                     onNavigateToResults = { navController.navigate(Screen.TeacherResults.route) },
                     onNavigateToQuizzes = { navController.navigate(Screen.TeacherQuizzes.route) },
-                    onNavigateToAnnouncements = { navController.navigate(Screen.TeacherAnnouncements.route) }
+                    onNavigateToAnnouncements = { navController.navigate(Screen.TeacherAnnouncements.route) },
+                    onNavigateToErpConnection = { navController.navigate(Screen.ErpConnection.route) }
                 )
             }
             composable(Screen.TeacherCourses.route) { TeacherCoursesScreen() }

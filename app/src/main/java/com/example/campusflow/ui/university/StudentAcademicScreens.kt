@@ -47,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.campusflow.BuildConfig
 import com.example.campusflow.data.sync.SyncSource
 import com.example.campusflow.viewmodel.AppViewModelProvider
 import com.example.campusflow.viewmodel.ProfileViewModel
@@ -104,6 +106,7 @@ fun StudentUniversityHomeScreen(
     onNavigateToPersonalNotes: () -> Unit,
     onNavigateToPersonalPlanner: () -> Unit,
     onNavigateToPersonalQuiz: () -> Unit,
+    onNavigateToErpConnection: () -> Unit = {},
     modifier: Modifier = Modifier,
     profileViewModel: ProfileViewModel = viewModel(factory = AppViewModelProvider.Factory),
     studentViewModel: UniversityStudentViewModel = viewModel(factory = AppViewModelProvider.Factory)
@@ -240,6 +243,52 @@ fun StudentUniversityHomeScreen(
         }
 
         if (ws != null) {
+            ws.erpDiagnosticMessage?.let { diagMsg ->
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "ERP Data Status",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = diagMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            if (BuildConfig.DEBUG) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = onNavigateToErpConnection) {
+                                        Text("Configure ERP URL")
+                                    }
+                                    if (ws.courses.isEmpty()) {
+                                        Button(
+                                            onClick = {
+                                                studentViewModel.loadWorkspace(
+                                                    profile = profile,
+                                                    forceRefresh = true,
+                                                    previewErpStudentId = "NSU-STU-001"
+                                                )
+                                            }
+                                        ) {
+                                            Text("Load Sample (NSU-STU-001)")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Academic Summary KPI Row
             item {
                 Row(
@@ -903,6 +952,7 @@ fun StudentMoreScreen(
     onNavigateToQuiz: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    onNavigateToErpConnection: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val academicItems = listOf(
@@ -911,14 +961,17 @@ fun StudentMoreScreen(
         Triple("Announcements", Icons.Default.Campaign, onNavigateToAnnouncements),
         Triple("Academic Resources", Icons.Default.Description, onNavigateToResources)
     )
-    val personalItems = listOf(
-        Triple("Personal Tasks", Icons.AutoMirrored.Filled.List, onNavigateToTasks),
-        Triple("Personal Notes", Icons.AutoMirrored.Filled.EventNote, onNavigateToNotes),
-        Triple("Study Planner", Icons.Default.Timer, onNavigateToPlanner),
-        Triple("Personal Quizzes", Icons.Default.Quiz, onNavigateToQuiz),
-        Triple("Profile", Icons.Default.Person, onNavigateToProfile),
-        Triple("Settings", Icons.Default.Settings, onNavigateToSettings)
-    )
+    val personalItems = buildList {
+        add(Triple("Personal Tasks", Icons.AutoMirrored.Filled.List, onNavigateToTasks))
+        add(Triple("Personal Notes", Icons.AutoMirrored.Filled.EventNote, onNavigateToNotes))
+        add(Triple("Study Planner", Icons.Default.Timer, onNavigateToPlanner))
+        add(Triple("Personal Quizzes", Icons.Default.Quiz, onNavigateToQuiz))
+        if (BuildConfig.DEBUG) {
+            add(Triple("Mock ERP Diagnostics & Sync", Icons.Default.Refresh, onNavigateToErpConnection))
+        }
+        add(Triple("Profile", Icons.Default.Person, onNavigateToProfile))
+        add(Triple("Settings", Icons.Default.Settings, onNavigateToSettings))
+    }
 
     LazyColumn(modifier = modifier.fillMaxSize()) {
         item {

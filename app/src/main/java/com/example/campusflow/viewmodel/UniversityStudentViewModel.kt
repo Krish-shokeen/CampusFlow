@@ -24,12 +24,16 @@ class UniversityStudentViewModel(
     private val _uiState = MutableStateFlow(StudentWorkspaceUiState())
     val uiState: StateFlow<StudentWorkspaceUiState> = _uiState.asStateFlow()
 
-    fun loadWorkspace(profile: UserProfile, forceRefresh: Boolean = false) {
+    fun loadWorkspace(
+        profile: UserProfile,
+        forceRefresh: Boolean = false,
+        previewErpStudentId: String? = null
+    ) {
         if (profile.uid.isBlank()) return
-        if (!forceRefresh && (_uiState.value.isLoading || _uiState.value.hasLoaded)) return
+        if (!forceRefresh && previewErpStudentId == null && (_uiState.value.isLoading || _uiState.value.hasLoaded)) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            academicRepository.loadStudentWorkspace(profile).fold(
+            academicRepository.loadStudentWorkspace(profile, previewErpStudentId).fold(
                 onSuccess = { ws ->
                     _uiState.value = StudentWorkspaceUiState(
                         isLoading = false,

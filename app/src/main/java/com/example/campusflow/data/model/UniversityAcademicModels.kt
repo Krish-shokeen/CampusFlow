@@ -167,7 +167,8 @@ data class StudentAcademicWorkspace(
     val todaysTimetable: List<UniTimetableSlot>,
     val announcements: List<UniAnnouncement>,
     val resources: List<UniAcademicResource>,
-    val courseQuizzes: List<UniCourseQuiz>
+    val courseQuizzes: List<UniCourseQuiz>,
+    val erpDiagnosticMessage: String? = null
 )
 
 data class TeacherAcademicWorkspace(
@@ -183,5 +184,6 @@ data class TeacherAcademicWorkspace(
     val timetable: List<UniTimetableSlot>,
     val todaysTimetable: List<UniTimetableSlot>,
     val quizzes: List<UniCourseQuiz>,
-    val announcements: List<UniAnnouncement>
+    val announcements: List<UniAnnouncement>,
+    val erpDiagnosticMessage: String? = null
 )

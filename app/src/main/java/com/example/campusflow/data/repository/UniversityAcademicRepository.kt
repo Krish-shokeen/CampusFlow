@@ -39,7 +39,10 @@ class UniversityAcademicRepository(
     private val erpRepository: ErpRepository
 ) {
 
-    suspend fun loadStudentWorkspace(profile: UserProfile): Result<StudentAcademicWorkspace> =
+    suspend fun loadStudentWorkspace(
+        profile: UserProfile,
+        previewErpStudentId: String? = null
+    ): Result<StudentAcademicWorkspace> =
         withContext(Dispatchers.IO) {
             val uniId = profile.universityId?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("No university assigned to this account."))
@@ -301,16 +304,38 @@ class UniversityAcademicRepository(
                     d.getString("courseId").orEmpty() in myCourseKeys
                 }.map { mapQuizDoc(it, courseLabelById) }
 
-                // If Firestore synced collections are empty, attempt optional live ERP API enrichment
-                if (myCourses.isEmpty() && courseDocs.isEmpty()) {
-                    val liveErp = erpRepository.fetchStudentAcademicFeed(
-                        profile.displayInstitutionalId,
-                        profile.email
-                    ).getOrNull()
+                // If student has no enrolled courses in Firestore (or debug preview requested), query live ERP API
+                var studentErpDiagnostic: String? = null
+                if (!previewErpStudentId.isNullOrBlank() || myCourses.isEmpty()) {
+                    val lookupId = previewErpStudentId?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: profile.displayInstitutionalId
+                    val lookupEmail = if (previewErpStudentId.isNullOrBlank()) profile.email else null
+                    val liveErpResult = erpRepository.fetchStudentAcademicFeed(lookupId, lookupEmail)
+                    val liveErp = liveErpResult.getOrNull()
                     if (liveErp != null && liveErp.student != null) {
+                        val previewNotice = if (!previewErpStudentId.isNullOrBlank()) {
+                            "Showing live Mock ERP preview for ${liveErp.student.institutionalId} (${liveErp.student.fullName})."
+                        } else {
+                            "Loaded live data from Mock ERP API (not yet synced into Firestore)."
+                        }
                         return@withContext Result.success(
-                            mapFromErpFallback(uniName, uniLogoUrl, profile, liveErp, mappedResources, mappedQuizzes)
+                            mapFromErpFallback(
+                                uniName = uniName,
+                                uniLogoUrl = uniLogoUrl,
+                                profile = profile,
+                                feed = liveErp,
+                                resources = mappedResources,
+                                quizzes = mappedQuizzes,
+                                diagnosticMessage = previewNotice
+                            )
                         )
+                    } else if (liveErpResult.isFailure) {
+                        val cfgUrl = erpRepository.getConfiguredBaseUrl()
+                        val err = liveErpResult.exceptionOrNull()?.message ?: "Connection failed"
+                        studentErpDiagnostic = "No Firestore enrollments found and Mock ERP API is unreachable at $cfgUrl ($err). On a physical phone on Wi-Fi, set Mock ERP URL to your PC IP (e.g. http://192.168.1.11:8000/)."
+                    } else {
+                        val idUsed = profile.displayInstitutionalId?.takeIf { it.isNotBlank() } ?: profile.email
+                        studentErpDiagnostic = "Mock ERP API connected, but no student matched '$idUsed'. Mock ERP has IDs NSU-STU-001 to NSU-STU-050 (or tap Preview Sample)."
                     }
                 }
 
@@ -354,7 +379,8 @@ class UniversityAcademicRepository(
                         todaysTimetable = mappedTimetable.filter { it.dayOfWeek == todayName },
                         announcements = mappedAnnouncements,
                         resources = mappedResources,
-                        courseQuizzes = mappedQuizzes
+                        courseQuizzes = mappedQuizzes,
+                        erpDiagnosticMessage = studentErpDiagnostic
                     )
                 )
             } catch (e: Exception) {
@@ -362,7 +388,10 @@ class UniversityAcademicRepository(
             }
         }
 
-    suspend fun loadTeacherWorkspace(profile: UserProfile): Result<TeacherAcademicWorkspace> =
+    suspend fun loadTeacherWorkspace(
+        profile: UserProfile,
+        previewErpFacultyId: String? = null
+    ): Result<TeacherAcademicWorkspace> =
         withContext(Dispatchers.IO) {
             val uniId = profile.universityId?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("No university assigned to this staff account."))
@@ -480,12 +509,14 @@ class UniversityAcademicRepository(
                     }
                 }
 
-                // Fallback to live ERP API if Firestore courses are not synced yet
-                if (assignedCourses.isEmpty() && courseDocs.isEmpty()) {
-                    val erpFeed = erpRepository.fetchTeacherAcademicFeed(
-                        profile.displayInstitutionalId,
-                        profile.email
-                    ).getOrNull()
+                // Fallback to live ERP API if teacher has no assigned Firestore courses (or debug preview requested)
+                var teacherErpDiagnostic: String? = null
+                if (!previewErpFacultyId.isNullOrBlank() || assignedCourses.isEmpty()) {
+                    val lookupId = previewErpFacultyId?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: profile.displayInstitutionalId
+                    val lookupEmail = if (previewErpFacultyId.isNullOrBlank()) profile.email else null
+                    val erpFeedResult = erpRepository.fetchTeacherAcademicFeed(lookupId, lookupEmail)
+                    val erpFeed = erpFeedResult.getOrNull()
                     if (erpFeed != null && erpFeed.faculty != null) {
                         val fallbackCourses = erpFeed.assignedCourses.map { roster ->
                             UniCourse(
@@ -535,9 +566,21 @@ class UniversityAcademicRepository(
                                         publishedAt = it.publishedAt,
                                         source = SyncSource.EXTERNAL
                                     )
+                                },
+                                erpDiagnosticMessage = if (!previewErpFacultyId.isNullOrBlank()) {
+                                    "Showing live Mock ERP preview for ${erpFeed.faculty.facultyId} (${erpFeed.faculty.fullName})."
+                                } else {
+                                    "Loaded live courses from Mock ERP API (not yet synced into Firestore)."
                                 }
                             )
                         )
+                    } else if (erpFeedResult.isFailure) {
+                        val cfgUrl = erpRepository.getConfiguredBaseUrl()
+                        val err = erpFeedResult.exceptionOrNull()?.message ?: "Connection failed"
+                        teacherErpDiagnostic = "No assigned Firestore courses and Mock ERP API unreachable at $cfgUrl ($err). On a physical phone, set Mock ERP URL to your PC IP (e.g. http://192.168.1.11:8000/)."
+                    } else {
+                        val idUsed = profile.displayInstitutionalId?.takeIf { it.isNotBlank() } ?: profile.email
+                        teacherErpDiagnostic = "Mock ERP API connected, but no faculty matched '$idUsed'. Mock ERP uses NSU-FAC-001..010 / EMP-1001..1010."
                     }
                 }
 
@@ -650,7 +693,8 @@ class UniversityAcademicRepository(
                         timetable = myTimetable,
                         todaysTimetable = myTimetable.filter { it.dayOfWeek == todayName },
                         quizzes = myQuizzes,
-                        announcements = myAnnouncements
+                        announcements = myAnnouncements,
+                        erpDiagnosticMessage = teacherErpDiagnostic
                     )
                 )
             } catch (e: Exception) {
@@ -1006,7 +1050,8 @@ class UniversityAcademicRepository(
         profile: UserProfile,
         feed: StudentErpAcademicFeed,
         resources: List<UniAcademicResource>,
-        quizzes: List<UniCourseQuiz>
+        quizzes: List<UniCourseQuiz>,
+        diagnosticMessage: String? = null
     ): StudentAcademicWorkspace {
         val courses = feed.enrolledCourses.map { item ->
             UniCourse(
@@ -1123,7 +1168,8 @@ class UniversityAcademicRepository(
                 )
             },
             resources = resources,
-            courseQuizzes = quizzes
+            courseQuizzes = quizzes,
+            erpDiagnosticMessage = diagnosticMessage
         )
     }
 

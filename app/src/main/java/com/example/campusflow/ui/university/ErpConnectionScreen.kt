@@ -244,9 +244,18 @@ fun ErpConnectionScreen(
                             )
                             AssistChip(
                                 onClick = { baseUrlInput = ErpConnectionConfig.DEFAULT_LOCALHOST_BASE_URL },
-                                label = { Text("Localhost (127.0.0.1:8000)") }
+                                label = { Text("ADB USB (127.0.0.1:8000)") }
+                            )
+                            AssistChip(
+                                onClick = { baseUrlInput = "http://192.168.1.11:8000/" },
+                                label = { Text("Wi-Fi LAN (192.168.1.11)") }
                             )
                         }
+                        Text(
+                            text = "Note: Android Emulator uses 10.0.2.2:8000. Physical phones require your PC Wi-Fi IP (same Wi-Fi) or ADB reverse over USB.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedTextField(
                             value = tokenInput,
                             onValueChange = { tokenInput = it },

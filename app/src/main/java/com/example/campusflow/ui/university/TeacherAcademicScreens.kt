@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.campusflow.BuildConfig
 import com.example.campusflow.data.model.UniQuizQuestion
 import com.example.campusflow.viewmodel.AppViewModelProvider
 import com.example.campusflow.viewmodel.ProfileViewModel
@@ -78,6 +79,7 @@ fun TeacherHomeScreen(
     onNavigateToResults: () -> Unit,
     onNavigateToQuizzes: () -> Unit,
     onNavigateToAnnouncements: () -> Unit,
+    onNavigateToErpConnection: () -> Unit = {},
     modifier: Modifier = Modifier,
     profileViewModel: ProfileViewModel = viewModel(factory = AppViewModelProvider.Factory),
     teacherViewModel: TeacherAcademicViewModel = viewModel(factory = AppViewModelProvider.Factory)
@@ -163,6 +165,50 @@ fun TeacherHomeScreen(
                 }
             }
         } else if (ws != null) {
+            ws.erpDiagnosticMessage?.let { diagMsg ->
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "ERP Data Status",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = diagMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onNavigateToErpConnection) {
+                                    Text("Configure ERP URL")
+                                }
+                                if (BuildConfig.DEBUG && ws.assignedCourses.isEmpty()) {
+                                    Button(
+                                        onClick = {
+                                            teacherViewModel.loadWorkspace(
+                                                profile = profile,
+                                                forceRefresh = true,
+                                                previewErpFacultyId = "NSU-FAC-001"
+                                            )
+                                        }
+                                    ) {
+                                        Text("Load Sample (NSU-FAC-001)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(onClick = onNavigateToCourses, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp, modifier = Modifier.weight(1f)) {

@@ -73,6 +73,8 @@ class ErpRepository(
 
     val configFlow: Flow<ErpConnectionConfig> = erpPreferencesRepository.configFlow
 
+    suspend fun getConfiguredBaseUrl(): String = erpPreferencesRepository.getCurrentConfig().baseUrl
+
     suspend fun saveConnectionSettings(baseUrl: String, bearerToken: String) {
         erpPreferencesRepository.updateEndpointConfig(baseUrl, bearerToken)
         clientFactory.updateToken(bearerToken)

@@ -27,12 +27,16 @@ class TeacherAcademicViewModel(
     private val _uiState = MutableStateFlow(TeacherWorkspaceUiState())
     val uiState: StateFlow<TeacherWorkspaceUiState> = _uiState.asStateFlow()
 
-    fun loadWorkspace(profile: UserProfile, forceRefresh: Boolean = false) {
+    fun loadWorkspace(
+        profile: UserProfile,
+        forceRefresh: Boolean = false,
+        previewErpFacultyId: String? = null
+    ) {
         if (profile.uid.isBlank()) return
-        if (!forceRefresh && (_uiState.value.isLoading || _uiState.value.hasLoaded)) return
+        if (!forceRefresh && previewErpFacultyId == null && (_uiState.value.isLoading || _uiState.value.hasLoaded)) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            academicRepository.loadTeacherWorkspace(profile).fold(
+            academicRepository.loadTeacherWorkspace(profile, previewErpFacultyId).fold(
                 onSuccess = { ws ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
