@@ -28,6 +28,7 @@ app/google-services.json
 *firebase-adminsdk*.json
 .env
 .env.*
+!.env.example
 .firebase/
 firebase-debug.log
 firebase-debug.*.log
@@ -35,3 +36,11 @@ firebase-debug.*.log
 # Cloud Functions build artifacts
 Backend/functions/node_modules/
 Backend/functions/lib/
+
+# Admin Portal build & local env
+admin-portal/node_modules/
+admin-portal/dist/
+admin-portal/.env
+admin-portal/.env.local
+admin-portal/.env.*.local
+*.tsbuildinfo

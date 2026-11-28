@@ -1,91 +1,69 @@
 # CampusFlow Firebase Backend
 
-This directory contains the Firebase backend configuration, security rules, Firestore composite indexes, and Cloud Functions for **CampusFlow** (`project_id: campusflow-c936d`).
+This directory contains the Firebase backend configuration, Firestore security rules, and composite indexes for **CampusFlow** (`project_id: campusflow-c936d`), configured to run **100% on the Firebase Spark (Free) Plan** (no Firebase Storage bucket or paid Blaze plan required).
 
 ## Directory Structure
 
 ```text
 Backend/
-├── .firebaserc              # Default Firebase project alias (campusflow-c936d)
-├── firebase.json            # Firebase CLI configuration (Firestore, Storage, Functions)
-├── firestore.rules          # UID-isolated Cloud Firestore security rules & schema checks
-├── firestore.indexes.json   # Composite indexes for user subcollections
-├── storage.rules            # UID-isolated Firebase Storage rules (profile images & attachments)
+├── .firebaserc                   # Default Firebase project alias (campusflow-c936d)
+├── firebase.json                 # Spark-plan Firebase config (Firestore rules & indexes)
+├── firestore.rules               # Tenant-isolated & custom-claim enforced Firestore rules
+├── firestore.indexes.json        # Composite indexes for multi-university & audit queries
+├── storage.rules                 # Optional Storage rules (only needed if upgrading to Blaze)
 ├── functions/
-│   ├── package.json         # Node 20 Cloud Functions dependencies
-│   ├── tsconfig.json        # TypeScript configuration
-│   └── src/index.ts         # Scheduled FCM reminders & FCM token registration
-└── README.md                # Setup & deployment guide
+│   ├── scripts/
+│   │   └── set-admin-claim.mjs   # Local Admin SDK CLI helper to assign admin custom claims
+│   └── src/index.ts              # Optional Cloud Functions (requires Firebase Blaze if deployed)
+└── README.md                     # Setup & deployment guide
 ```
 
-## Firestore Data Model
-
-All student records are strictly isolated under the authenticated user's UID:
+## Multi-University & Admin Data Model
 
 ```text
-users/
-  {uid}/                     # Profile: name, email, course, semester, university, photoUrl, createdAt, updatedAt
-    tasks/{taskId}
-    assignments/{assignmentId}
-    subjects/{subjectId}
-    attendance/{attendanceId}  # Deterministic ID: {subjectRemoteId}_{YYYY-MM-DD}
-    quizResults/{resultId}
-    notes/{noteId}
-    studySessions/{sessionId}
-    settings/preferences     # themeMode, notificationsEnabled, dailyStudyGoalMinutes
-    fcmTokens/{tokenId}      # Device FCM registration tokens
+universities/{universityId}/
+  name, universityName, institutionCode, officialEmailDomains, logoUrl,
+  website, country, state, city, address, contactEmail, contactPhone,
+  isActive, status (PENDING|ACTIVE|REJECTED|SUSPENDED), verificationEnabled
+  departments/{departmentId}      # departmentName, departmentCode, description, status
+  courses/{courseId}              # courseName, courseCode, departmentId, assignedFacultyIds, enrolledStudentUids
+  faculty/{facultyId}             # fullName, email, employeeId, departmentId, designation, status
+  resources/{resourceId}          # title, resourceType, fileUrl (external/PDF URL), targetCourseIds, isPublished
+  studentMemberships/{uid}        # verificationStatus, studentId, course, semester, verifiedByUid
+  academicSettings/{settingId}
+
+institutionRequests/{requestId}   # Student-submitted onboarding requests (PENDING_REVIEW)
+adminProfiles/{uid}               # Metadata mirror for admin directory (claims remain authoritative)
+auditLogs/{logId}                 # Append-only audit logs (update & delete blocked in rules)
+platformSettings/global           # Global platform switches & support metadata
+
+users/{uid}/                      # Android student profile + UID-isolated productivity subcollections
+  tasks, assignments, subjects, attendance, quizResults, notes, studySessions, settings, fcmTokens
 ```
 
-## Deployment Instructions
+## Security Guarantees (Spark Plan)
 
-### Option 1: Firebase CLI (Recommended)
+- **Authoritative Custom Claims**: Every administrative rule validates `request.auth.token.role` (`SUPER_ADMIN` or `UNIVERSITY_ADMIN`) and `request.auth.token.universityId`. Clients cannot self-verify or alter their own claims, `verificationStatus`, or `universityId`.
+- **Strict Tenant Isolation**: `UNIVERSITY_ADMIN` reads and writes on `faculty`, `departments`, `courses`, `resources`, `studentMemberships`, and `auditLogs` are strictly scoped to `request.auth.token.universityId`. University Admins can only update institutional contact/verification settings on their own university (`affectedKeys().hasOnly(...)`) and cannot alter `status` or `isActive`.
+- **Append-Only Audit Logs**: `auditLogs` allows `create` only when `actorUid == request.auth.uid` by a verified admin and blocks `update` and `delete` (`allow update, delete: if false;`).
+- **Verified Resource Access**: Institutional `resources` require `isPublished == true` and a verified, active, non-suspended student profile matching `universityId`.
 
-1. Install Firebase CLI and log in:
-   ```bash
-   npm install -g firebase-tools
-   firebase login
+## Free Spark-Plan Deployment Instructions
+
+1. From `Backend/`, log in and deploy Firestore rules and indexes (no Blaze billing required):
+   ```powershell
+   cd C:\Projects\CampusFlow\Backend
+   npx firebase-tools login
+   npx firebase-tools deploy --only firestore:rules,firestore:indexes
    ```
-2. Navigate to the `Backend` directory:
-   ```bash
-   cd Backend
+2. Provision `SUPER_ADMIN` or `UNIVERSITY_ADMIN` Custom Claims locally (never commit the service account JSON):
+   ```powershell
+   cd C:\Projects\CampusFlow\Backend\functions
+   $env:GOOGLE_APPLICATION_CREDENTIALS="C:\path\to\service-account.json"
+   node scripts/set-admin-claim.mjs --email admin@example.com --role SUPER_ADMIN
    ```
-3. Install Cloud Functions dependencies and build TypeScript:
-   ```bash
-   cd functions
-   npm install
-   npm run build
-   cd ..
+   For a University Admin:
+   ```powershell
+   node scripts/set-admin-claim.mjs --email registrar@university.edu --role UNIVERSITY_ADMIN --universityId uni-id
    ```
-4. Deploy Security Rules and Indexes:
-   ```bash
-   firebase deploy --only firestore:rules,firestore:indexes,storage
-   ```
-5. Deploy Cloud Functions (requires Firebase Blaze plan for Cloud Scheduler + Cloud Functions v2):
-   ```bash
-   firebase deploy --only functions
-   ```
-
-### Option 2: Firebase Console
-
-1. Open [Firebase Console](https://console.firebase.google.com/) and select **campusflow-c936d**.
-2. **Authentication**:
-   - Go to **Build → Authentication → Sign-in method**.
-   - Enable **Email/Password**.
-3. **Cloud Firestore**:
-   - Go to **Build → Firestore Database** and create the database in production mode.
-   - Open the **Rules** tab and paste the contents of `Backend/firestore.rules`, then click **Publish**.
-4. **Firebase Storage**:
-   - Go to **Build → Storage** and initialize Storage.
-   - Open the **Rules** tab and paste the contents of `Backend/storage.rules`, then click **Publish**.
-5. **Cloud Messaging**:
-   - Ensure Firebase Cloud Messaging API (V1) is enabled in **Project Settings → Cloud Messaging**.
-   - Note: Scheduled reminders (`sendScheduledReminders`) require deploying `Backend/functions` on the Blaze plan.
-
-## Testing Security Rules Locally
-
-With Firebase Emulator Suite installed:
-
-```bash
-cd Backend
-firebase emulators:start --only auth,firestore,storage
-```
+   Sign out and sign back in on the Admin Portal after assigning claims so the refreshed ID token includes them.

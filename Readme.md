@@ -1,18 +1,20 @@
-# CampusFlow – Smart Student Management & Productivity System
+# CampusFlow – Student Productivity & Multi-University Platform
 
 ![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/kotlin-%237F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-4285F4?style=for-the-badge&logo=android&logoColor=white)
-![Room DB](https://img.shields.io/badge/Room_Database-000000?style=for-the-badge&logo=sqlite&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
 
-## 📌 Project Overview
-**CampusFlow** is a comprehensive academic productivity and student management application built natively for Android. It was developed as a B.Tech Semester V capstone project for **SEC042 – New Age Programming Languages Lab** at K.R. Mangalam University.
+## Overview
+**CampusFlow** is a student productivity platform designed to help students organize their academic life, manage tasks, track assignments, monitor attendance, plan study sessions and improve learning outcomes.
 
-The app is designed to help students efficiently manage their academic life through task tracking, assignment deadlines, attendance thresholds, subject notes, quiz evaluations, and study planning—all wrapped in a premium, responsive Material 3 UI.
+CampusFlow supports both **Personal Use** (independent student accounts ready immediately with zero institutional setup) and **University Use** (institution-linked accounts with a multi-university directory and backend-enforced verification workflow).
 
-- Provide a centralized platform for managing academic activities.
-- Help students organize tasks and assignment deadlines.
-- Track subject-wise attendance.
-- Provide interactive quizzes for self-assessment.
-- Improve time management and academic productivity.
-- Demonstrate modern Android development using Kotlin.
+## Core Capabilities
+- **Account & Onboarding System**: Choose between **Personal** and **University** accounts during registration, with searchable institution selection and onboarding requests.
+- **Task Manager**: Create, prioritize, filter, search, and track tasks with real-time Firebase sync.
+- **Assignment Tracker**: Track subject-linked deadlines, priorities, overdue alerts, and completion progress.
+- **Attendance Monitor**: Subject-wise attendance percentage, threshold tracking, duplicate-safe daily logs, and consecutive class catch-up calculations.
+- **Notes & Study Planner**: Categorized, pinnable study notes and validated focus-method study sessions.
+- **Interactive Quizzes & Analytics**: Topic practice quizzes and live productivity metrics computed strictly from real user records.
+- **Firebase Backend**: UID-isolated Cloud Firestore data, Firebase Authentication, Firebase Storage profile photos, and Cloud Functions for scheduled FCM reminders.

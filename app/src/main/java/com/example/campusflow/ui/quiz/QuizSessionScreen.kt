@@ -172,8 +172,7 @@ fun ActiveQuizView(viewModel: QuizViewModel) {
     val selectedAnswer = state.userAnswers[state.currentQuestionIndex]
 
     var showSubmitDialog by remember { mutableStateOf(false) }
-    var isFlagged by remember { mutableStateOf(false) }
-    var showHint by remember { mutableStateOf(false) }
+        var isFlagged by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -246,10 +245,10 @@ fun ActiveQuizView(viewModel: QuizViewModel) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Question Tool Bar (Flag & Hint)
+        // Question Tool Bar (Flag)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -263,24 +262,6 @@ fun ActiveQuizView(viewModel: QuizViewModel) {
                     Text(if (isFlagged) "Flagged" else "Flag", style = MaterialTheme.typography.labelSmall)
                 }
             }
-
-            TextButton(onClick = { showHint = !showHint }) {
-                Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Formula Hint")
-            }
-        }
-
-        if (showHint) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
-                modifier = Modifier.padding(vertical = 8.dp)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Peterson's Synchronization Criteria", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Guarantees mutual exclusion, progress, and bounded waiting for 2 processes via shared 'turn' variable.", style = MaterialTheme.typography.bodySmall)
-                }
-            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -292,22 +273,6 @@ fun ActiveQuizView(viewModel: QuizViewModel) {
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(bottom = 16.dp)
         )
-
-        // Code block preview if question contains code
-        if (currentQ.question.contains("turn") || currentQ.question.contains("flag")) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.inverseSurface),
-                modifier = Modifier.padding(bottom = 16.dp)
-            ) {
-                Text(
-                    text = "flag[0] = true;\nturn = 1;\nwhile (flag[1] && turn == 1); // spin",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
 
         // Options
         val options = listOf("A" to currentQ.optionA, "B" to currentQ.optionB, "C" to currentQ.optionC, "D" to currentQ.optionD)
@@ -366,10 +331,10 @@ fun QuizResultView(viewModel: QuizViewModel, navigateBack: () -> Unit) {
     val percentage = if (total > 0) (score.toFloat() / total) * 100f else 0f
 
     val gradeText = when {
-        percentage >= 90 -> "Grade A+ • Top 2% of Class"
-        percentage >= 80 -> "Grade A • Top 8% of Class"
-        percentage >= 70 -> "Grade B+ • Above Average"
-        else -> "Grade C • Keep Practicing"
+        percentage >= 90 -> "Excellent Mastery"
+        percentage >= 80 -> "Strong Performance"
+        percentage >= 70 -> "Good Effort"
+        else -> "Keep Practicing"
     }
 
     Column(
@@ -405,22 +370,6 @@ fun QuizResultView(viewModel: QuizViewModel, navigateBack: () -> Unit) {
                 )
 
                 Text("$score / $total Correct (${percentage.toInt()}%)", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("+180 FlowPoints", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MilitaryTech, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("7-Day Streak", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         }
 
@@ -458,14 +407,21 @@ fun QuizResultView(viewModel: QuizViewModel, navigateBack: () -> Unit) {
             }
         }
 
-        // AI Insight Banner
+        // Performance Summary Banner
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))) {
             Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text("AI Study Insight", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Review Virtual Memory & Thrashing before Friday's OS Midterm.", style = MaterialTheme.typography.bodySmall)
+                    Text("Performance Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = if (percentage >= 80f) {
+                            "Great accuracy on ${state.category}! Review any missed explanations below to lock in 100%."
+                        } else {
+                            "Review the explanations below for ${state.category} and retake the quiz to improve your score."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         }

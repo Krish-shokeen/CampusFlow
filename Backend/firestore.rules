@@ -3,13 +3,50 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.role == 'SUPER_ADMIN';
+    }
+
+    function isUniversityAdmin(universityId) {
+      return isSignedIn()
+        && request.auth.token.role == 'UNIVERSITY_ADMIN'
+        && request.auth.token.universityId == universityId;
+    }
+
+    function isAdminForUniversity(universityId) {
+      return isSuperAdmin() || isUniversityAdmin(universityId);
+    }
+
+    function isVerifiedUniversityMember(universityId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/universities/$(universityId))
+        && get(/databases/$(database)/documents/universities/$(universityId)).data.isActive == true
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountType == 'UNIVERSITY'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.universityId == universityId
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.verificationStatus == 'VERIFIED'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.universityAccessSuspended != true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive != false;
+    }
+
+    function isActiveUniversityTeacherOrStaff(universityId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/universities/$(universityId))
+        && get(/databases/$(database)/documents/universities/$(universityId)).data.isActive == true
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountType == 'UNIVERSITY'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.universityId == universityId
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['TEACHER', 'STAFF']
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive != false
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.universityAccessSuspended != true;
     }
 
     function hasValidOwnerUid(userId) {
@@ -21,50 +58,382 @@ service cloud.firestore {
       return value in ['LOW', 'MEDIUM', 'HIGH'];
     }
 
+    function isMatchingStudentRecord(universityId, recordStudentId) {
+      return isVerifiedUniversityMember(universityId)
+        && (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentId == recordStudentId
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.institutionalId == recordStudentId
+        );
+    }
+
+    function isAssignedTeacherForCourse(universityId, courseId) {
+      return isActiveUniversityTeacherOrStaff(universityId)
+        && courseId is string
+        && courseId.size() > 0
+        && (
+          (exists(/databases/$(database)/documents/universities/$(universityId)/courses/$(courseId))
+            && (
+              request.auth.uid in get(/databases/$(database)/documents/universities/$(universityId)/courses/$(courseId)).data.get('assignedFacultyIds', [])
+              || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('employeeId', '__none__') in get(/databases/$(database)/documents/universities/$(universityId)/courses/$(courseId)).data.get('assignedFacultyIds', [])
+              || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('institutionalId', '__none__') in get(/databases/$(database)/documents/universities/$(universityId)/courses/$(courseId)).data.get('assignedFacultyIds', [])
+            ))
+          || (exists(/databases/$(database)/documents/universities/$(universityId)/courses/$(courseId))
+              && exists(/databases/$(database)/documents/universities/$(universityId)/courseAssignments/$(request.auth.uid + '_' + courseId)))
+        );
+    }
+
     function isValidTaskStatus(value) {
       return value in ['PENDING', 'IN_PROGRESS', 'COMPLETED'];
     }
 
-    function isValidOptionalPhotoUrl() {
-      return !('photoUrl' in request.resource.data)
-        || (request.resource.data.photoUrl is string
-            && request.resource.data.photoUrl.size() <= 2048
-            && (request.resource.data.photoUrl == ''
-                || request.resource.data.photoUrl.matches('^https://.*')));
+    function isValidAccountType(value) {
+      return value in ['PERSONAL', 'UNIVERSITY'];
+    }
+
+    function isValidOptionalProfileImageUrl() {
+      return !('profileImageUrl' in request.resource.data)
+        || (request.resource.data.profileImageUrl is string
+            && request.resource.data.profileImageUrl.size() <= 2048
+            && (request.resource.data.profileImageUrl == ''
+                || request.resource.data.profileImageUrl.matches('^https://.*')));
+    }
+
+    // Multi-university public directory (active universities readable during pre-signup browsing; Spark-plan claim-guarded writes)
+    match /universities/{universityId} {
+      allow read: if resource.data.isActive == true || isSignedIn();
+      allow create, delete: if isSuperAdmin();
+      allow update: if isSuperAdmin()
+        || (isUniversityAdmin(universityId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'contactEmail',
+              'contactPhone',
+              'website',
+              'city',
+              'state',
+              'country',
+              'address',
+              'verificationEnabled',
+              'erpSourceSystem',
+              'erpLastSyncedAt',
+              'updatedAt'
+            ]));
+
+      match /departments/{departmentId} {
+        allow read: if isAdminForUniversity(universityId) || isVerifiedUniversityMember(universityId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /courses/{courseId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isVerifiedUniversityMember(universityId)
+          || (isActiveUniversityTeacherOrStaff(universityId)
+              && request.auth.uid in resource.data.assignedFacultyIds);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /semesters/{semesterId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isVerifiedUniversityMember(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /faculty/{facultyId} {
+        allow read: if isAdminForUniversity(universityId) || isOwner(facultyId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /staff/{staffId} {
+        allow read: if isAdminForUniversity(universityId) || isOwner(staffId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /courseAssignments/{assignmentId} {
+        allow read: if isAdminForUniversity(universityId)
+          || (isActiveUniversityTeacherOrStaff(universityId)
+              && resource.data.teacherId == request.auth.uid)
+          || (isVerifiedUniversityMember(universityId)
+              && request.auth.uid in resource.data.studentIds);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      // Exact-key ID lookup for Student ID / Employee ID login (no collection listing allowed)
+      match /directoryLookup/{lookupId} {
+        allow get: if true;
+        allow list: if false;
+        allow write: if isAdminForUniversity(universityId);
+      }
+
+      match /resources/{resourceId} {
+        allow read: if isAdminForUniversity(universityId)
+          || ((isVerifiedUniversityMember(universityId) || isActiveUniversityTeacherOrStaff(universityId))
+              && resource.data.isPublished == true);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /academicSettings/{settingId} {
+        allow read: if isSignedIn();
+        allow write: if isAdminForUniversity(universityId);
+      }
+
+      match /studentMemberships/{studentUid} {
+        allow read: if isOwner(studentUid) || isAdminForUniversity(universityId);
+        allow write: if isAdminForUniversity(universityId);
+      }
+
+      // Imported student directory records (admin & university staff read; admin-only writes)
+      match /importedStudents/{studentDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId)
+          || isMatchingStudentRecord(universityId, resource.data.studentId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /enrollments/{enrollmentDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId)
+          || isMatchingStudentRecord(universityId, resource.data.studentId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /attendanceRecords/{attendanceDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId)
+          || isMatchingStudentRecord(universityId, resource.data.studentId);
+        allow create: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (request.resource.data.universityId == universityId
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && isAssignedTeacherForCourse(universityId, request.resource.data.courseId));
+        allow update: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.universityId == universityId
+              && isAssignedTeacherForCourse(universityId, resource.data.courseId));
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /academicAssignments/{assignmentDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isVerifiedUniversityMember(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId);
+        allow create: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (request.resource.data.universityId == universityId
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && isAssignedTeacherForCourse(universityId, request.resource.data.courseId));
+        allow update: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.universityId == universityId
+              && isAssignedTeacherForCourse(universityId, resource.data.courseId));
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /examResults/{resultDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId)
+          || isMatchingStudentRecord(universityId, resource.data.studentId);
+        allow create: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (request.resource.data.universityId == universityId
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && isAssignedTeacherForCourse(universityId, request.resource.data.courseId));
+        allow update: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.universityId == universityId
+              && isAssignedTeacherForCourse(universityId, resource.data.courseId));
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /courseQuizzes/{quizId} {
+        allow read: if isAdminForUniversity(universityId)
+          || (isVerifiedUniversityMember(universityId) && resource.data.isPublished == true)
+          || isActiveUniversityTeacherOrStaff(universityId);
+        allow create: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (request.resource.data.universityId == universityId
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && isAssignedTeacherForCourse(universityId, request.resource.data.courseId));
+        allow update: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.universityId == universityId
+              && isAssignedTeacherForCourse(universityId, resource.data.courseId));
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /timetable/{slotDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isVerifiedUniversityMember(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId);
+        allow create, update: if isAdminForUniversity(universityId)
+          && request.resource.data.universityId == universityId;
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      match /announcements/{announcementDocId} {
+        allow read: if isAdminForUniversity(universityId)
+          || isVerifiedUniversityMember(universityId)
+          || isActiveUniversityTeacherOrStaff(universityId);
+        allow create: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (request.resource.data.universityId == universityId
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.courseId is string
+              && isAssignedTeacherForCourse(universityId, request.resource.data.courseId));
+        allow update: if (isAdminForUniversity(universityId)
+            && request.resource.data.universityId == universityId)
+          || (resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.source == 'CAMPUSFLOW'
+              && request.resource.data.universityId == universityId
+              && resource.data.courseId is string
+              && isAssignedTeacherForCourse(universityId, resource.data.courseId));
+        allow delete: if isAdminForUniversity(universityId);
+      }
+
+      // Operational sync telemetry logs (append-only by authorized admins)
+      match /erpSyncLogs/{syncId} {
+        allow read, create: if isAdminForUniversity(universityId);
+        allow update, delete: if false;
+      }
+
+      // Source conflict records (admin review only)
+      match /erpSyncConflicts/{conflictId} {
+        allow read, write: if isAdminForUniversity(universityId);
+      }
+    }
+
+    // Institution onboarding requests (submitted by students, reviewed by Super Admins)
+    match /institutionRequests/{requestId} {
+      allow create: if isSignedIn()
+        && request.resource.data.universityName is string
+        && request.resource.data.universityName.size() >= 3
+        && request.resource.data.universityName.size() <= 150
+        && request.resource.data.contactEmail is string
+        && request.resource.data.contactEmail.size() <= 254
+        && request.resource.data.status == 'PENDING_REVIEW'
+        && (request.resource.data.requestedByUid == null || request.resource.data.requestedByUid == request.auth.uid);
+      allow read, update: if isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // Administrator profiles (read-only to owner or Super Admin; Super Admin writes)
+    match /adminProfiles/{adminUid} {
+      allow read: if isOwner(adminUid) || isSuperAdmin();
+      allow write: if isSuperAdmin();
+    }
+
+    // Immutable platform & university audit logs (append-only by authorized admins)
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin()
+        || (resource.data.universityId is string && isUniversityAdmin(resource.data.universityId));
+      allow create: if request.resource.data.actorUid == request.auth.uid
+        && (
+          isSuperAdmin()
+          || (request.resource.data.universityId is string
+              && isUniversityAdmin(request.resource.data.universityId))
+        );
+      allow update, delete: if false;
+    }
+
+    // Platform settings (Super Admin read/write)
+    match /platformSettings/{settingId} {
+      allow read, write: if isSuperAdmin();
     }
 
     // User profile document
     match /users/{userId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId)
+      allow read: if isOwner(userId)
+        || isSuperAdmin()
+        || (resource.data.accountType == 'UNIVERSITY'
+            && resource.data.universityId is string
+            && isUniversityAdmin(resource.data.universityId));
+
+      allow create: if (
+        isOwner(userId)
         && hasValidOwnerUid(userId)
         && request.resource.data.uid == userId
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 100
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 100
         && request.resource.data.email is string
         && request.resource.data.email.size() <= 254
-        && isValidOptionalPhotoUrl();
-      allow update: if isOwner(userId)
+        && request.resource.data.accountType == 'PERSONAL'
+        && request.resource.data.verificationStatus == 'NOT_REQUIRED'
+        && request.resource.data.universityId == null
+        && request.resource.data.studentId == null
+        && (!('role' in request.resource.data) || request.resource.data.role == 'STUDENT')
+        && isValidOptionalProfileImageUrl()
+      ) || (
+        request.resource.data.accountType == 'UNIVERSITY'
+        && request.resource.data.universityId is string
+        && request.resource.data.universityId.size() > 0
+        && isAdminForUniversity(request.resource.data.universityId)
+        && request.resource.data.uid == userId
+        && (!('role' in request.resource.data) || request.resource.data.role in ['STUDENT', 'TEACHER', 'STAFF'])
+      );
+
+      allow update: if (
+        isOwner(userId)
         && hasValidOwnerUid(userId)
-        && (!('uid' in request.resource.data) || request.resource.data.uid == userId)
-        && (!('name' in request.resource.data)
-            || (request.resource.data.name is string
-                && request.resource.data.name.size() > 0
-                && request.resource.data.name.size() <= 100))
-        && (!('university' in request.resource.data)
-            || (request.resource.data.university is string
-                && request.resource.data.university.size() <= 150))
-        && (!('course' in request.resource.data)
-            || (request.resource.data.course is string
-                && request.resource.data.course.size() <= 100))
-        && (!('semester' in request.resource.data)
-            || (request.resource.data.semester is string
-                && request.resource.data.semester.size() <= 50))
-        && isValidOptionalPhotoUrl();
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'uid',
+          'accountType',
+          'role',
+          'universityId',
+          'universityName',
+          'studentId',
+          'institutionalId',
+          'employeeId',
+          'departmentId',
+          'courseId',
+          'courseIds',
+          'isActive',
+          'verificationStatus',
+          'verificationMessage',
+          'universityAccessSuspended'
+        ])
+        && (!('fullName' in request.resource.data)
+            || (request.resource.data.fullName is string
+                && request.resource.data.fullName.size() >= 2
+                && request.resource.data.fullName.size() <= 100))
+        && isValidOptionalProfileImageUrl()
+      ) || (
+        resource.data.accountType == 'UNIVERSITY'
+        && resource.data.universityId is string
+        && isAdminForUniversity(resource.data.universityId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.accountType == 'UNIVERSITY'
+        && request.resource.data.universityId == resource.data.universityId
+        && (!('role' in request.resource.data) || request.resource.data.role in ['STUDENT', 'TEACHER', 'STAFF'])
+      );
+
       allow delete: if isOwner(userId);
 
-      // Tasks subcollection
       match /tasks/{taskId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -80,7 +449,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Assignments subcollection
       match /assignments/{assignmentId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -96,7 +464,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Subjects subcollection
       match /subjects/{subjectId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -110,7 +477,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Attendance subcollection
       match /attendance/{attendanceId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -121,7 +487,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Quiz results subcollection
       match /quizResults/{resultId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -138,7 +503,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Notes subcollection
       match /notes/{noteId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -154,7 +518,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Study sessions subcollection
       match /studySessions/{sessionId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -169,7 +532,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // User preferences / settings
       match /settings/{settingId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -185,7 +547,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // FCM device tokens
       match /fcmTokens/{tokenId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -197,7 +558,6 @@ service cloud.firestore {
       }
     }
 
-    // Deny everything else by default
     match /{document=**} {
       allow read, write: if false;
     }

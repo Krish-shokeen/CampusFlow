@@ -15,39 +15,54 @@ object FirebaseErrorMapper {
     fun map(throwable: Throwable): String {
         return when (throwable) {
             is FirebaseAuthWeakPasswordException ->
-                "Password is too weak. Use at least 8 characters with letters and numbers."
+                "Password is too weak. Use at least 6 characters."
             is FirebaseAuthInvalidCredentialsException ->
                 "Invalid email or password. Please check your credentials and try again."
             is FirebaseAuthUserCollisionException ->
-                "An account with this email address already exists."
+                "An account with this email address already exists. Please sign in instead."
             is FirebaseAuthInvalidUserException ->
                 "No account found with this email address or the account has been disabled."
             is FirebaseTooManyRequestsException ->
                 "Too many attempts. Please wait a few minutes and try again."
             is FirebaseNetworkException ->
                 "Network unavailable. Please check your internet connection and try again."
-            is FirebaseAuthException -> when (throwable.errorCode) {
-                "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
-                "ERROR_USER_NOT_FOUND" -> "No account found with this email address."
-                "ERROR_WRONG_PASSWORD" -> "Incorrect password. Please try again."
-                "ERROR_EMAIL_ALREADY_IN_USE" -> "This email is already registered."
-                "ERROR_USER_DISABLED" -> "This account has been disabled."
-                "ERROR_REQUIRES_RECENT_LOGIN" -> "Your session has expired. Please sign in again."
-                else -> "Authentication failed. Please check your details and try again."
+            is FirebaseAuthException -> {
+                val code = throwable.errorCode.lowercase()
+                when {
+                    code.contains("invalid-email") || code.contains("invalid_email") ->
+                        "Please enter a valid email address."
+                    code.contains("user-not-found") || code.contains("user_not_found") ->
+                        "No account found with this email address."
+                    code.contains("wrong-password") || code.contains("wrong_password") || code.contains("invalid-credential") ->
+                        "Incorrect password or credentials. Please try again."
+                    code.contains("email-already-in-use") || code.contains("email_already_in_use") || code.contains("collision") ->
+                        "An account with this email address already exists. Please sign in instead."
+                    code.contains("user-disabled") || code.contains("user_disabled") ->
+                        "This account has been disabled."
+                    code.contains("weak-password") || code.contains("weak_password") ->
+                        "Password is too weak. Use at least 6 characters."
+                    code.contains("operation-not-allowed") || code.contains("operation_not_allowed") ->
+                        "Email/Password sign-in is disabled in your Firebase console under Authentication > Sign-in method."
+                    code.contains("requires-recent-login") ->
+                        "Your session has expired. Please sign in again."
+                    else -> throwable.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: throwable.message?.takeIf { it.isNotBlank() }
+                        ?: "Authentication error (${throwable.errorCode}). Please check your details."
+                }
             }
             is FirebaseFirestoreException -> when (throwable.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                    "You do not have permission to access this data."
+                    "Cloud database permission denied. Check your Firestore security rules."
                 FirebaseFirestoreException.Code.UNAUTHENTICATED ->
                     "Your session has expired. Please sign in again."
                 FirebaseFirestoreException.Code.UNAVAILABLE,
                 FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
-                    "Cloud database is temporarily unavailable. Please try again shortly."
+                    "Cloud database is temporarily unavailable."
                 FirebaseFirestoreException.Code.NOT_FOUND ->
                     "The requested record could not be found."
                 FirebaseFirestoreException.Code.ALREADY_EXISTS ->
                     "A record with this identifier already exists."
-                else -> "Unable to sync data with cloud storage. Please try again."
+                else -> throwable.message ?: "Database synchronization error."
             }
             is StorageException -> when (throwable.errorCode) {
                 StorageException.ERROR_NOT_AUTHENTICATED,
@@ -57,11 +72,12 @@ object FirebaseErrorMapper {
                     "Upload timed out. Please check your network and retry."
                 StorageException.ERROR_OBJECT_NOT_FOUND ->
                     "File not found in cloud storage."
-                else -> "Failed to upload or load file. Please try again."
+                else -> throwable.message ?: "Storage upload error."
             }
             is IllegalArgumentException,
             is IllegalStateException -> throwable.message ?: "Invalid request."
-            else -> throwable.message?.takeIf { it.isNotBlank() && !it.contains("Exception") }
+            else -> throwable.localizedMessage?.takeIf { it.isNotBlank() && !it.contains("Exception") }
+                ?: throwable.message?.takeIf { it.isNotBlank() && !it.contains("Exception") }
                 ?: "Something went wrong. Please try again."
         }
     }

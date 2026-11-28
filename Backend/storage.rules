@@ -11,6 +11,20 @@ service firebase.storage {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.role == 'SUPER_ADMIN';
+    }
+
+    function isUniversityAdmin(universityId) {
+      return isSignedIn()
+        && request.auth.token.role == 'UNIVERSITY_ADMIN'
+        && request.auth.token.universityId == universityId;
+    }
+
+    function isAdminForUniversity(universityId) {
+      return isSuperAdmin() || isUniversityAdmin(universityId);
+    }
+
     // User profile images: max 5 MB, images only
     match /users/{userId}/profile/{fileName} {
       allow read: if isOwner(userId);
@@ -35,7 +49,29 @@ service firebase.storage {
       allow delete: if isOwner(userId);
     }
 
-    // Deny all other storage paths by default
+    // University academic resources: admins upload/manage; verified students of that university can read
+    match /universities/{universityId}/resources/{allPaths=**} {
+      allow read: if isAdminForUniversity(universityId) || (
+        isSignedIn()
+        && firestore.get(/databases/(default)/documents/universities/$(universityId)).data.isActive == true
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.accountType == 'UNIVERSITY'
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.universityId == universityId
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.verificationStatus == 'VERIFIED'
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.universityAccessSuspended != true
+      );
+      allow write: if isAdminForUniversity(universityId)
+        && request.resource != null
+        && request.resource.size <= 25 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType == 'application/pdf'
+          || request.resource.contentType.matches('text/.*')
+          || request.resource.contentType.matches('application/vnd.*')
+          || request.resource.contentType == 'application/msword'
+        );
+      allow delete: if isAdminForUniversity(universityId);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

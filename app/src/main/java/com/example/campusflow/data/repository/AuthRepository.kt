@@ -1,7 +1,10 @@
 package com.example.campusflow.data.repository
 
+import com.example.campusflow.data.model.AccountType
+import com.example.campusflow.data.model.University
+import com.example.campusflow.data.model.UserRole
+import com.example.campusflow.data.model.VerificationStatus
 import com.example.campusflow.data.remote.AuthValidator
-import com.example.campusflow.data.remote.FirebaseErrorMapper
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -37,7 +40,7 @@ class AuthRepository(
     val isAuthenticated: Boolean
         get() = firebaseAuth.currentUser != null
 
-    suspend fun register(
+    suspend fun registerPersonal(
         fullName: String,
         email: String,
         password: String,
@@ -54,19 +57,27 @@ class AuthRepository(
             val user = authResult.user
                 ?: return Result.failure(IllegalStateException("Registration succeeded but user session is unavailable."))
 
-            val profileUpdates = UserProfileChangeRequest.Builder()
-                .setDisplayName(cleanName)
-                .build()
-            user.updateProfile(profileUpdates).await()
+            runCatching {
+                user.updateProfile(
+                    UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()
+                ).await()
+            }
 
-            initializeUserProfileDocument(user, cleanName)
+            runCatching {
+                initializePersonalProfileDocument(user, cleanName)
+            }
+
             _authStateFlow.value = firebaseAuth.currentUser
             Result.success(user)
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirebaseErrorMapper.map(e), e))
+            Result.failure(e)
         }
     }
 
+    /**
+     * Personal account sign-in. Validates that a university-provisioned account does not
+     * bypass University role/status checks via the Personal login screen.
+     */
     suspend fun login(email: String, password: String): Result<FirebaseUser> {
         AuthValidator.validateLogin(email, password)?.let { error ->
             return Result.failure(IllegalArgumentException(error))
@@ -77,12 +88,229 @@ class AuthRepository(
             val user = authResult.user
                 ?: return Result.failure(IllegalStateException("Sign in failed. Please try again."))
 
-            ensureProfileExists(user)
+            val userSnap = firestore.collection("users").document(user.uid).get().await()
+            if (!userSnap.exists()) {
+                runCatching { ensureProfileExists(user) }
+            } else {
+                val accountType = AccountType.fromString(userSnap.getString("accountType"))
+                if (accountType == AccountType.UNIVERSITY) {
+                    logout()
+                    return Result.failure(
+                        IllegalStateException(
+                            "Incorrect account type. This is a University account — please sign in under University Account."
+                        )
+                    )
+                }
+            }
+
             _authStateFlow.value = firebaseAuth.currentUser
             Result.success(user)
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirebaseErrorMapper.map(e), e))
+            Result.failure(e)
         }
+    }
+
+    /**
+     * University Student sign-in supporting either university-issued email or Student ID
+     * resolved safely via exact-key `universities/{id}/directoryLookup/{normalizedId}`.
+     */
+    suspend fun loginUniversityStudent(
+        university: University?,
+        identifier: String,
+        password: String
+    ): Result<FirebaseUser> {
+        AuthValidator.validateUniversityLoginInput(
+            universityId = university?.id,
+            identifier = identifier,
+            password = password,
+            requireUniversity = true
+        )?.let { return Result.failure(IllegalArgumentException(it)) }
+
+        val selectedUniversity = university!!
+        val emailResult = resolveLoginEmail(selectedUniversity.id, selectedUniversity.name, identifier)
+        val loginEmail = emailResult.getOrElse { return Result.failure(it) }
+
+        return try {
+            val authResult = firebaseAuth.signInWithEmailAndPassword(loginEmail, password).await()
+            val user = authResult.user
+                ?: return Result.failure(IllegalStateException("Sign in failed. Please try again."))
+
+            val userSnap = firestore.collection("users").document(user.uid).get().await()
+            if (!userSnap.exists()) {
+                logout()
+                return Result.failure(
+                    IllegalStateException("Account record not found. Contact your university administrator.")
+                )
+            }
+
+            val accountType = AccountType.fromString(userSnap.getString("accountType"))
+            val role = UserRole.fromString(userSnap.getString("role"))
+            val docUniId = userSnap.getString("universityId")
+            val verificationStatus = VerificationStatus.fromString(
+                userSnap.getString("verificationStatus"),
+                accountType
+            )
+            val verificationMessage = userSnap.getString("verificationMessage")
+            val suspended = userSnap.getBoolean("universityAccessSuspended") ?: false
+            val isActive = userSnap.getBoolean("isActive") ?: true
+
+            val uniIsActive = if (!docUniId.isNullOrBlank()) {
+                val uniSnap = runCatching {
+                    firestore.collection("universities").document(docUniId).get().await()
+                }.getOrNull()
+                uniSnap?.getBoolean("isActive") ?: selectedUniversity.isActive
+            } else {
+                false
+            }
+
+            AuthValidator.evaluateUniversityStudentAccess(
+                accountExists = true,
+                accountType = accountType,
+                role = role,
+                docUniversityId = docUniId,
+                selectedUniversityId = selectedUniversity.id,
+                universityIsActive = uniIsActive,
+                verificationStatus = verificationStatus,
+                verificationMessage = verificationMessage,
+                universityAccessSuspended = suspended,
+                isActive = isActive
+            )?.let { failureMsg ->
+                logout()
+                return Result.failure(IllegalStateException(failureMsg))
+            }
+
+            _authStateFlow.value = firebaseAuth.currentUser
+            Result.success(user)
+        } catch (e: Exception) {
+            logout()
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Teacher / Staff sign-in supporting institutional email or Employee ID.
+     * Verifies trusted Firestore role records and active university status; never grants
+     * teacher access to student accounts even when using this screen.
+     */
+    suspend fun loginUniversityStaff(
+        university: University?,
+        identifier: String,
+        password: String
+    ): Result<FirebaseUser> {
+        AuthValidator.validateUniversityLoginInput(
+            universityId = university?.id,
+            identifier = identifier,
+            password = password,
+            requireUniversity = !identifier.trim().contains("@")
+        )?.let { return Result.failure(IllegalArgumentException(it)) }
+
+        val emailResult = resolveLoginEmail(
+            universityId = university?.id,
+            universityName = university?.name,
+            identifier = identifier
+        )
+        val loginEmail = emailResult.getOrElse { return Result.failure(it) }
+
+        return try {
+            val authResult = firebaseAuth.signInWithEmailAndPassword(loginEmail, password).await()
+            val user = authResult.user
+                ?: return Result.failure(IllegalStateException("Sign in failed. Please try again."))
+
+            val userSnap = firestore.collection("users").document(user.uid).get().await()
+            if (!userSnap.exists()) {
+                logout()
+                return Result.failure(
+                    IllegalStateException("Staff account not found. Contact your university administrator.")
+                )
+            }
+
+            val accountType = AccountType.fromString(userSnap.getString("accountType"))
+            val docUniId = userSnap.getString("universityId")
+            val suspended = userSnap.getBoolean("universityAccessSuspended") ?: false
+
+            // Cross-check trusted university staff record when present
+            val staffSnap = if (!docUniId.isNullOrBlank()) {
+                runCatching {
+                    firestore.collection("universities").document(docUniId)
+                        .collection("staff").document(user.uid).get().await()
+                }.getOrNull()
+            } else {
+                null
+            }
+
+            val roleStr = staffSnap?.takeIf { it.exists() }?.getString("role")
+                ?: userSnap.getString("role")
+            val role = UserRole.fromString(roleStr)
+            val isActive = (staffSnap?.takeIf { it.exists() }?.getBoolean("isActive")
+                ?: userSnap.getBoolean("isActive")
+                ?: true)
+
+            val uniIsActive = if (!docUniId.isNullOrBlank()) {
+                val uniSnap = runCatching {
+                    firestore.collection("universities").document(docUniId).get().await()
+                }.getOrNull()
+                uniSnap?.getBoolean("isActive") ?: (university?.isActive ?: false)
+            } else {
+                false
+            }
+
+            AuthValidator.evaluateUniversityStaffAccess(
+                accountExists = true,
+                accountType = accountType,
+                role = role,
+                docUniversityId = docUniId,
+                selectedUniversityId = university?.id,
+                universityIsActive = uniIsActive,
+                universityAccessSuspended = suspended,
+                isActive = isActive
+            )?.let { failureMsg ->
+                logout()
+                return Result.failure(IllegalStateException(failureMsg))
+            }
+
+            _authStateFlow.value = firebaseAuth.currentUser
+            Result.success(user)
+        } catch (e: Exception) {
+            logout()
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun resolveLoginEmail(
+        universityId: String?,
+        universityName: String?,
+        identifier: String
+    ): Result<String> {
+        val clean = identifier.trim()
+        if (clean.contains("@")) {
+            return Result.success(clean)
+        }
+        val uniId = universityId?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalArgumentException("Please select your university when signing in with an ID."))
+
+        val candidates = listOf(clean.uppercase(), clean.lowercase(), clean).distinct()
+        for (docId in candidates) {
+            val snap = runCatching {
+                firestore.collection("universities")
+                    .document(uniId)
+                    .collection("directoryLookup")
+                    .document(docId)
+                    .get()
+                    .await()
+            }.getOrNull()
+            val email = snap?.getString("authEmail")?.takeIf { it.isNotBlank() }
+                ?: snap?.getString("email")?.takeIf { it.isNotBlank() }
+            if (email != null) {
+                return Result.success(email)
+            }
+        }
+
+        val label = universityName?.takeIf { it.isNotBlank() } ?: "the selected university"
+        return Result.failure(
+            IllegalStateException(
+                "No account found for ID \"$clean\" at $label. Try your university email or contact your administrator."
+            )
+        )
     }
 
     suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
@@ -94,7 +322,21 @@ class AuthRepository(
             firebaseAuth.sendPasswordResetEmail(email.trim()).await()
             Result.success(Unit)
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirebaseErrorMapper.map(e), e))
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAccount(): Result<Unit> {
+        val user = firebaseAuth.currentUser
+            ?: return Result.failure(IllegalStateException("Not authenticated."))
+        return try {
+            val uid = user.uid
+            runCatching { firestore.collection("users").document(uid).delete().await() }
+            user.delete().await()
+            _authStateFlow.value = null
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -103,23 +345,35 @@ class AuthRepository(
         _authStateFlow.value = null
     }
 
-    private suspend fun initializeUserProfileDocument(user: FirebaseUser, displayName: String) {
+    private suspend fun initializePersonalProfileDocument(user: FirebaseUser, displayName: String) {
         val uid = user.uid
         val userDocRef = firestore.collection("users").document(uid)
-        val profileData = mapOf(
+        val profileData = hashMapOf<String, Any?>(
             "uid" to uid,
             "ownerUid" to uid,
-            "name" to displayName,
+            "fullName" to displayName,
             "email" to (user.email ?: ""),
-            "university" to "K.R. Mangalam University",
-            "course" to "B.Tech",
-            "semester" to "Semester V",
-            "photoUrl" to (user.photoUrl?.toString() ?: ""),
+            "accountType" to AccountType.PERSONAL.name,
+            "role" to UserRole.STUDENT.name,
+            "profileImageUrl" to (user.photoUrl?.toString() ?: ""),
+            "universityId" to null,
+            "universityName" to null,
+            "universityEmail" to null,
+            "studentId" to null,
+            "course" to null,
+            "semester" to null,
+            "enrollmentYear" to null,
+            "verificationStatus" to VerificationStatus.NOT_REQUIRED.name,
+            "verificationMessage" to null,
+            "onboardingCompleted" to true,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         userDocRef.set(profileData, SetOptions.merge()).await()
+        initializeDefaultPreferences(uid)
+    }
 
+    private suspend fun initializeDefaultPreferences(uid: String) {
         val prefsData = mapOf(
             "ownerUid" to uid,
             "themeMode" to "SYSTEM",
@@ -127,7 +381,8 @@ class AuthRepository(
             "dailyStudyGoalMinutes" to 300,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        userDocRef.collection("settings").document("preferences")
+        firestore.collection("users").document(uid)
+            .collection("settings").document("preferences")
             .set(prefsData, SetOptions.merge())
             .await()
     }
@@ -138,8 +393,8 @@ class AuthRepository(
         if (!snapshot.exists()) {
             val fallbackName = user.displayName?.takeIf { it.isNotBlank() }
                 ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
-                ?: "Student"
-            initializeUserProfileDocument(user, fallbackName)
+                ?: "User"
+            initializePersonalProfileDocument(user, fallbackName)
         }
     }
 }

@@ -3,7 +3,9 @@ package com.example.campusflow.viewmodel
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.campusflow.data.model.University
 import com.example.campusflow.data.preferences.UserProfile
+import com.example.campusflow.data.repository.UniversityRepository
 import com.example.campusflow.data.repository.UserRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,21 +21,35 @@ data class ProfileStatusState(
     val successMessage: String? = null
 )
 
-class ProfileViewModel(private val userRepository: UserRepository) : ViewModel() {
+class ProfileViewModel(
+    private val userRepository: UserRepository,
+    private val universityRepository: UniversityRepository
+) : ViewModel() {
 
     val userProfile: StateFlow<UserProfile> = userRepository.userProfileFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfile())
+
+    val authorizedUniversities: StateFlow<List<University>> =
+        universityRepository.getAuthorizedUniversitiesStream()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _statusState = MutableStateFlow(ProfileStatusState())
     val statusState: StateFlow<ProfileStatusState> = _statusState.asStateFlow()
 
     fun refreshProfile() {
         viewModelScope.launch {
-            userRepository.fetchProfile().onFailure { error ->
-                _statusState.value = _statusState.value.copy(
-                    errorMessage = error.message
-                )
-            }
+            _statusState.value = _statusState.value.copy(isSaving = true, errorMessage = null)
+            userRepository.fetchProfile().fold(
+                onSuccess = {
+                    _statusState.value = _statusState.value.copy(isSaving = false)
+                },
+                onFailure = { error ->
+                    _statusState.value = _statusState.value.copy(
+                        isSaving = false,
+                        errorMessage = error.message
+                    )
+                }
+            )
         }
     }
 
@@ -61,6 +77,34 @@ class ProfileViewModel(private val userRepository: UserRepository) : ViewModel()
         }
     }
 
+    fun resubmitUniversityVerification(
+        university: University,
+        studentId: String,
+        universityEmail: String?
+    ) {
+        viewModelScope.launch {
+            _statusState.value = _statusState.value.copy(
+                isSaving = true,
+                errorMessage = null,
+                successMessage = null
+            )
+            userRepository.resubmitUniversityVerification(university, studentId, universityEmail).fold(
+                onSuccess = {
+                    _statusState.value = _statusState.value.copy(
+                        isSaving = false,
+                        successMessage = "Verification details resubmitted for review."
+                    )
+                },
+                onFailure = { error ->
+                    _statusState.value = _statusState.value.copy(
+                        isSaving = false,
+                        errorMessage = error.message ?: "Failed to resubmit verification."
+                    )
+                }
+            )
+        }
+    }
+
     fun uploadProfileImage(imageUri: Uri) {
         viewModelScope.launch {
             _statusState.value = _statusState.value.copy(
@@ -81,6 +125,16 @@ class ProfileViewModel(private val userRepository: UserRepository) : ViewModel()
                         errorMessage = error.message ?: "Failed to upload profile image."
                     )
                 }
+            )
+        }
+    }
+
+    fun clearLocalCache() {
+        viewModelScope.launch {
+            userRepository.clearLocalSessionData()
+            userRepository.fetchProfile()
+            _statusState.value = _statusState.value.copy(
+                successMessage = "Local cache refreshed from cloud."
             )
         }
     }

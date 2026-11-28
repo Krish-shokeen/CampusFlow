@@ -104,8 +104,8 @@ fun NotesScreen(
                 exit = fadeOut()
             ) {
                 EmptyState(
-                    title = "No Notes",
-                    message = "Write down important topics, ideas, or to-dos.",
+                    title = "Create your first study note.",
+                    message = "Capture key concepts, formulas, and study summaries.",
                     icon = Icons.AutoMirrored.Filled.MenuBook
                 )
             }

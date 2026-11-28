@@ -161,8 +161,8 @@ fun TasksScreen(
                 exit = fadeOut()
             ) {
                 EmptyState(
-                    title = "No Tasks Found",
-                    message = "You don't have any tasks matching this criteria. Add a new task to get started!",
+                    title = "No tasks yet. Create your first task.",
+                    message = "Add a task to start organizing your daily priorities and deadlines.",
                     icon = Icons.Default.Assignment
                 )
             }

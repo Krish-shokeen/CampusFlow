@@ -1,8 +1,13 @@
 package com.example.campusflow.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.campusflow.data.model.University
+import com.example.campusflow.data.preferences.UserProfile
+import com.example.campusflow.data.remote.FirebaseErrorMapper
 import com.example.campusflow.data.repository.AuthRepository
+import com.example.campusflow.data.repository.UniversityRepository
 import com.example.campusflow.data.repository.UserRepository
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +26,8 @@ data class AuthUiState(
 
 class AuthViewModel(
     private val authRepository: AuthRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val universityRepository: UniversityRepository
 ) : ViewModel() {
 
     val currentUser: StateFlow<FirebaseUser?> = authRepository.authStateFlow
@@ -33,6 +39,21 @@ class AuthViewModel(
             started = SharingStarted.Eagerly,
             initialValue = authRepository.isAuthenticated
         )
+
+    val currentUserProfile: StateFlow<UserProfile> = userRepository.userProfileFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = UserProfile()
+        )
+
+    val authorizedUniversities: StateFlow<List<University>> =
+        universityRepository.getAuthorizedUniversitiesStream()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -58,18 +79,84 @@ class AuthViewModel(
         }
     }
 
-    fun register(
-        fullName: String,
-        email: String,
+    fun loginUniversityStudent(
+        university: University?,
+        identifier: String,
         password: String,
-        confirmPassword: String,
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _uiState.value = AuthUiState(isLoading = true)
-            val result = authRepository.register(fullName, email, password, confirmPassword)
+            val result = authRepository.loginUniversityStudent(university, identifier, password)
             result.fold(
                 onSuccess = {
+                    userRepository.fetchProfile()
+                    userRepository.registerCurrentFcmToken()
+                    _uiState.value = AuthUiState(isLoading = false)
+                    onSuccess()
+                },
+                onFailure = { error ->
+                    val mapped = if (error is IllegalStateException || error is IllegalArgumentException) {
+                        error.message ?: "Unable to sign in."
+                    } else {
+                        FirebaseErrorMapper.map(error)
+                    }
+                    _uiState.value = AuthUiState(
+                        isLoading = false,
+                        errorMessage = mapped
+                    )
+                }
+            )
+        }
+    }
+
+    fun loginUniversityStaff(
+        university: University?,
+        identifier: String,
+        password: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.value = AuthUiState(isLoading = true)
+            val result = authRepository.loginUniversityStaff(university, identifier, password)
+            result.fold(
+                onSuccess = {
+                    userRepository.fetchProfile()
+                    userRepository.registerCurrentFcmToken()
+                    _uiState.value = AuthUiState(isLoading = false)
+                    onSuccess()
+                },
+                onFailure = { error ->
+                    val mapped = if (error is IllegalStateException || error is IllegalArgumentException) {
+                        error.message ?: "Unable to sign in."
+                    } else {
+                        FirebaseErrorMapper.map(error)
+                    }
+                    _uiState.value = AuthUiState(
+                        isLoading = false,
+                        errorMessage = mapped
+                    )
+                }
+            )
+        }
+    }
+
+    fun registerPersonal(
+        fullName: String,
+        email: String,
+        password: String,
+        confirmPassword: String,
+        profileImageUri: Uri? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.value = AuthUiState(isLoading = true)
+            val result = authRepository.registerPersonal(fullName, email, password, confirmPassword)
+            result.fold(
+                onSuccess = {
+                    if (profileImageUri != null) {
+                        userRepository.uploadProfileImage(profileImageUri)
+                    }
                     userRepository.fetchProfile()
                     userRepository.registerCurrentFcmToken()
                     _uiState.value = AuthUiState(isLoading = false)
@@ -79,6 +166,36 @@ class AuthViewModel(
                     _uiState.value = AuthUiState(
                         isLoading = false,
                         errorMessage = error.message ?: "Unable to create account."
+                    )
+                }
+            )
+        }
+    }
+
+    fun requestInstitutionOnboarding(
+        universityName: String,
+        contactEmail: String,
+        officialDomain: String,
+        onSubmitted: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, successMessage = null)
+            universityRepository.requestInstitutionOnboarding(
+                universityName = universityName,
+                contactEmail = contactEmail,
+                officialDomain = officialDomain
+            ).fold(
+                onSuccess = {
+                    _uiState.value = AuthUiState(
+                        isLoading = false,
+                        successMessage = "Onboarding request submitted for $universityName. Our team will review it."
+                    )
+                    onSubmitted()
+                },
+                onFailure = { error ->
+                    _uiState.value = AuthUiState(
+                        isLoading = false,
+                        errorMessage = error.message ?: "Unable to submit onboarding request."
                     )
                 }
             )
@@ -100,6 +217,26 @@ class AuthViewModel(
                     _uiState.value = AuthUiState(
                         isLoading = false,
                         errorMessage = error.message ?: "Unable to send reset email."
+                    )
+                }
+            )
+        }
+    }
+
+    fun deleteAccount(onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.value = AuthUiState(isLoading = true)
+            userRepository.removeCurrentFcmToken()
+            authRepository.deleteAccount().fold(
+                onSuccess = {
+                    userRepository.clearLocalSessionData()
+                    _uiState.value = AuthUiState()
+                    onDeleted()
+                },
+                onFailure = { error ->
+                    _uiState.value = AuthUiState(
+                        isLoading = false,
+                        errorMessage = error.message ?: "Failed to delete account."
                     )
                 }
             )

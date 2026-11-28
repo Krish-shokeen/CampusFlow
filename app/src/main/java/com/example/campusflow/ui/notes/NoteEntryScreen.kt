@@ -152,7 +152,12 @@ fun NoteEntryScreen(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = MaterialTheme.shapes.small
                         ) {
-                            Text("CS301 • Operating Systems", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text(
+                                text = category.ifBlank { "General" },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
 
                         Surface(
@@ -173,14 +178,23 @@ fun NoteEntryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("$wordCount words · ~$readMinutes min read", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Auto-saved just now", style = MaterialTheme.typography.labelSmall, color = Color(0xFF16A34A))
-                        }
+                        Text(
+                            text = if (noteId == null) "Unsaved draft" else "Cloud synced",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
+
+            // Category Field
+            OutlinedTextField(
+                value = category,
+                onValueChange = { category = it },
+                label = { Text("Category") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
 
             // Title Field
             OutlinedTextField(
@@ -192,20 +206,6 @@ fun NoteEntryScreen(
                 textStyle = MaterialTheme.typography.titleLarge
             )
 
-            // Professor Exam Tip Callout Box
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
-            ) {
-                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lightbulb, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text("Professor's Exam Tip", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text("Guaranteed 10-mark question on Peterson's Algorithm proof and Semaphore implementation.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
             // Content Field
             OutlinedTextField(
                 value = content,
@@ -213,24 +213,9 @@ fun NoteEntryScreen(
                 label = { Text("Content") },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp),
+                    .height(280.dp),
                 textStyle = MaterialTheme.typography.bodyLarge
             )
-
-            // Code Snippet Box
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.inverseSurface)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("C++ • Semaphore.hpp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f), fontFamily = FontFamily.Monospace)
-                    Text(
-                        "void wait(Semaphore &S) {\n    while (S <= 0);\n    S--;\n}\nvoid signal(Semaphore &S) {\n    S++;\n}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
 
             // Formatting Toolbar Row
             Surface(

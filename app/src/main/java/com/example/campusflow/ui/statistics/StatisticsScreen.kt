@@ -86,7 +86,7 @@ fun StatisticsScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Semester V • 2024-25",
+                    text = "Live productivity summary from your records",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -95,7 +95,7 @@ fun StatisticsScreen(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = MaterialTheme.shapes.small
             ) {
-                Text("This Semester", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontWeight = FontWeight.Bold)
+                Text("Overview", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontWeight = FontWeight.Bold)
             }
         }
 

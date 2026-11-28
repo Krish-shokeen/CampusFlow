@@ -102,8 +102,8 @@ fun AttendanceScreen(
             // Subject List
             if (uiState.subjectsStats.isEmpty()) {
                 EmptyState(
-                    title = "No Subjects Found",
-                    message = "Add a subject to start tracking your attendance.",
+                    title = "Start tracking your attendance.",
+                    message = "Add a subject to begin recording your attended and missed classes.",
                     icon = Icons.Default.Add
                 )
             } else {

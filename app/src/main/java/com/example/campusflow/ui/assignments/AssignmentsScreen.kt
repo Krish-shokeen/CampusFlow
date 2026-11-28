@@ -136,8 +136,8 @@ fun AssignmentsScreen(
             // Assignment List
             if (uiState.assignments.isEmpty()) {
                 EmptyState(
-                    title = "No Assignments Found",
-                    message = "You're all caught up! Add a new assignment to keep track.",
+                    title = "No assignments added yet.",
+                    message = "Add an assignment to track submission deadlines and completion progress.",
                     icon = Icons.Default.Assignment
                 )
             } else {

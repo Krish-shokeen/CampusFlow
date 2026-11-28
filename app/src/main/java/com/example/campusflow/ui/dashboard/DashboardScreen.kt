@@ -1,7 +1,5 @@
 package com.example.campusflow.ui.dashboard
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,14 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.HowToReg
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -42,12 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.campusflow.R
 import com.example.campusflow.data.entities.TaskStatus
+import com.example.campusflow.data.model.AccountType
+import com.example.campusflow.data.model.VerificationStatus
 import com.example.campusflow.ui.components.ProgressRing
 import com.example.campusflow.utils.DateUtils
 import com.example.campusflow.viewmodel.AppViewModelProvider
@@ -69,6 +67,7 @@ fun DashboardScreen(
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToQuizzes: () -> Unit = {},
     onNavigateToPlanner: () -> Unit = {},
+    onNavigateToVerification: () -> Unit = {},
     modifier: Modifier = Modifier,
     taskViewModel: TaskViewModel = viewModel(factory = AppViewModelProvider.Factory),
     assignmentViewModel: AssignmentViewModel = viewModel(factory = AppViewModelProvider.Factory),
@@ -101,6 +100,20 @@ fun DashboardScreen(
     val attendancePercent = attendanceState.overallStats.percentage
     val formattedDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
 
+    val datePillSuffix = when {
+        profile.isUniversityVerified && !profile.universityName.isNullOrBlank() -> " • ${profile.universityName}"
+        profile.accountType == AccountType.UNIVERSITY -> " • University Account"
+        else -> " • Personal Workspace"
+    }
+
+    val subtitleText = when {
+        profile.isUniversityVerified && !profile.course.isNullOrBlank() ->
+            listOfNotNull(profile.course, profile.semester).joinToString(" • ")
+        profile.accountType == AccountType.UNIVERSITY && !profile.universityName.isNullOrBlank() ->
+            profile.universityName!!
+        else -> "Student Productivity Workspace"
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -125,7 +138,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "$formattedDate • ${profile.semester.ifBlank { "Semester V" }}",
+                            text = "$formattedDate$datePillSuffix",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -138,21 +151,65 @@ fun DashboardScreen(
                 ) {
                     Column {
                         Text(
-                            text = "$greeting, ${profile.name.ifBlank { "Student" }} 👋",
+                            text = if (profile.fullName.isNotBlank()) "$greeting, ${profile.fullName}" else greeting,
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = profile.course.ifBlank { "CSE • B.Tech" },
+                            text = subtitleText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_logo_secondary),
-                        contentDescription = "CampusFlow Logo",
-                        modifier = Modifier.size(40.dp)
+                }
+            }
+        }
+
+        // University Verification Status Banner (only when University account is not yet verified)
+        if (profile.accountType == AccountType.UNIVERSITY &&
+            profile.verificationStatus != VerificationStatus.VERIFIED
+        ) {
+            item {
+                val isRejected = profile.verificationStatus == VerificationStatus.REJECTED
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToVerification() },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isRejected) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            Color(0xFFF59E0B).copy(alpha = 0.14f)
+                        }
                     )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.AccountBalance,
+                            contentDescription = null,
+                            tint = if (isRejected) MaterialTheme.colorScheme.error else Color(0xFFD97706)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (profile.verificationStatus) {
+                                    VerificationStatus.REJECTED -> "University Verification Needs Attention"
+                                    VerificationStatus.NEEDS_REVIEW -> "University Verification Under Review"
+                                    else -> "University Verification Pending"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Tap to view verification status. Personal productivity tools remain available.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -182,7 +239,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            val goalPercent = if (totalTasks > 0) completedTasks.toFloat() / totalTasks else 0.78f
+                            val goalPercent = if (totalTasks > 0) completedTasks.toFloat() / totalTasks else 0f
                             ProgressRing(
                                 progress = goalPercent,
                                 size = 72.dp,
@@ -198,13 +255,22 @@ fun DashboardScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                 )
                                 Text(
-                                    text = if (pendingTasks <= 2) "Almost Crushed It!" else "Keep Moving Forward!",
+                                    text = when {
+                                        totalTasks == 0 -> "Ready to Plan Your Day!"
+                                        pendingTasks == 0 -> "All Tasks Completed!"
+                                        pendingTasks <= 2 -> "Almost Crushed It!"
+                                        else -> "Keep Moving Forward!"
+                                    },
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "$pendingTasks tasks remaining today",
+                                    text = if (totalTasks == 0) {
+                                        "No tasks yet. Create your first task."
+                                    } else {
+                                        "$pendingTasks tasks remaining"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.9f)
                                 )
@@ -240,8 +306,13 @@ fun DashboardScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
+                                val focusHoursText = String.format(
+                                    Locale.US,
+                                    "%.1f hrs",
+                                    plannerState.totalStudyMinutes / 60f
+                                )
                                 Text(
-                                    text = "Focus: 3.5 hrs",
+                                    text = "Focus: $focusHoursText",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold
@@ -270,7 +341,7 @@ fun DashboardScreen(
                 )
                 QuickActionButton(
                     label = "Assignment",
-                    icon = Icons.Default.NoteAdd,
+                    icon = Icons.AutoMirrored.Filled.NoteAdd,
                     onClick = onNavigateToAssignments,
                     modifier = Modifier.weight(1f)
                 )
@@ -301,7 +372,7 @@ fun DashboardScreen(
                         title = "Pending Tasks",
                         value = pendingTasks.toString(),
                         badgeText = "$pendingTasks Due",
-                        badgeColor = MaterialTheme.colorScheme.error,
+                        badgeColor = if (pendingTasks > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f).clickable { onNavigateToTasks() }
                     )
                     PerformanceCard(
@@ -313,11 +384,20 @@ fun DashboardScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val hasAttendance = attendanceState.overallStats.total > 0
                     PerformanceCard(
                         title = "Attendance",
                         value = String.format(Locale.US, "%.1f%%", attendancePercent),
-                        badgeText = if (attendancePercent >= 75) "Safe" else "Low!",
-                        badgeColor = if (attendancePercent >= 75) Color(0xFF16A34A) else MaterialTheme.colorScheme.error,
+                        badgeText = when {
+                            !hasAttendance -> "No Records"
+                            attendancePercent >= 75f -> "Safe"
+                            else -> "Low"
+                        },
+                        badgeColor = when {
+                            !hasAttendance -> MaterialTheme.colorScheme.primary
+                            attendancePercent >= 75f -> Color(0xFF16A34A)
+                            else -> MaterialTheme.colorScheme.error
+                        },
                         modifier = Modifier.weight(1f).clickable { onNavigateToAttendance() }
                     )
                     PerformanceCard(
@@ -344,7 +424,7 @@ fun DashboardScreen(
                         Text("Next Assignment Deadline", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
                     if (upcomingAssignment == null) {
-                        Text("No upcoming deadlines. You're all caught up!", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No assignments added yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Text(upcomingAssignment.assignment.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(
@@ -373,11 +453,15 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text("Study Planner Today", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${todaySessions.size} sessions planned today", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = if (todaySessions.isEmpty()) "No sessions planned today"
+                            else "${todaySessions.size} session(s) planned today",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                         if (todaySessions.isNotEmpty()) {
                             val nextSession = todaySessions.first()
                             Text(
-                                "Next up: ${nextSession.subject?.subjectName ?: "General Study"}",
+                                "Next up: ${nextSession.subject?.subjectName ?: nextSession.session.title}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 4.dp)

@@ -24,7 +24,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Development-only mock ERP defaults (never included in release builds)
+            buildConfigField("String", "DEV_MOCK_ERP_TOKEN", "\"nsu-dev-erp-token-2026\"")
+        }
         release {
+            buildConfigField("String", "DEV_MOCK_ERP_TOKEN", "\"\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -39,6 +44,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
@@ -85,7 +91,14 @@ dependencies {
     // Image loading for profile avatar
     implementation(libs.coil.compose)
 
+    // External University ERP REST API (Retrofit + OkHttp + Gson)
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }

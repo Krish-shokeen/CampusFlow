@@ -217,8 +217,8 @@ fun PlannerScreen(
                 exit = fadeOut()
             ) {
                 EmptyState(
-                    title = "No Sessions Planned",
-                    message = "Plan your studies to stay on top of your subjects.",
+                    title = "No Study Sessions Yet",
+                    message = "Plan your first study session to build consistent study habits.",
                     icon = Icons.Default.Timer
                 )
             }
@@ -287,11 +287,12 @@ fun PlannerScreen(
 
                                         Spacer(modifier = Modifier.width(8.dp))
 
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(12.dp))
-                                            Spacer(modifier = Modifier.width(2.dp))
-                                            Text("4.8 Focus", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD97706), fontWeight = FontWeight.Bold)
-                                        }
+                                        Text(
+                                            text = if (details.session.isCompleted) "Completed" else details.session.focusMethod,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (details.session.isCompleted) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
 
@@ -303,25 +304,6 @@ fun PlannerScreen(
                                 )
                                 IconButton(onClick = { sessionToDelete = details.session }) {
                                     Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text("Smart Study Recommendation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                    Text("Dedicating 45m tonight to Socket I/O will boost exam readiness by +18%.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

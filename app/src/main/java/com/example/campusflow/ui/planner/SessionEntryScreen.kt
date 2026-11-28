@@ -83,11 +83,11 @@ fun SessionEntryScreen(
     val coroutineScope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsState()
 
-    var sessionTitle by remember { mutableStateOf("Operating Systems Practice") }
+    var sessionTitle by remember { mutableStateOf("") }
     var selectedSubjectId by remember { mutableStateOf<Int?>(null) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var startTime by remember { mutableStateOf(LocalDateTime.now()) }
-    var durationStr by remember { mutableStateOf("90") }
+    var durationStr by remember { mutableStateOf("60") }
     var selectedFocusMethod by remember { mutableStateOf(FocusMethod.POMODORO) }
 
     var isSubjectError by remember { mutableStateOf(false) }

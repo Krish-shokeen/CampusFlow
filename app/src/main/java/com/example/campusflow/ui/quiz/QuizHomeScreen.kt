@@ -71,7 +71,7 @@ fun QuizHomeScreen(
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Daily Blitz Challenge Card
+            // Quick Practice Card
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -100,47 +100,34 @@ fun QuizHomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Daily Blitz",
+                                        text = "Quick Practice",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
-
-                            Surface(
-                                color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Text(
-                                    text = "+50 XP",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFD97706),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                         }
 
                         Text(
-                            text = "Daily Blitz: 5 Quick Questions on Big-O Notation",
+                            text = "Practice Topic Quizzes",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Master asymptotic runtime, worst-case bounds, and memory trade-offs.",
+                            text = "Test your understanding across core computer science topics and track your scores.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )
 
                         Button(
                             onClick = {
-                                val firstCat = homeState.categories.firstOrNull() ?: "General CS"
+                                val firstCat = homeState.categories.firstOrNull() ?: "General Computer Science"
                                 onNavigateToSession(firstCat)
                             },
                             modifier = Modifier.align(Alignment.End)
                         ) {
-                            Text("Play Daily Blitz")
+                            Text("Start Quick Quiz")
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -194,35 +181,38 @@ fun QuizHomeScreen(
                                 Column {
                                     Text(text = category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = "15 Questions • ~12 mins",
+                                        text = "Practice & self-assessment",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("4.9", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                }
-                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Start",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
 
-                if (homeState.recentResults.isNotEmpty()) {
+                if (homeState.recentResults.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("Recent Results", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Take your first quiz to see your score history and progress.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
                     item {
                         Text(
                             text = "Recent Results",

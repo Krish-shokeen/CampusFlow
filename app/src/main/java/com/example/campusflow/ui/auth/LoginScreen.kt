@@ -57,6 +57,7 @@ import com.example.campusflow.viewmodel.AuthViewModel
 fun LoginScreen(
     authViewModel: AuthViewModel,
     onNavigateToRegister: () -> Unit,
+    onNavigateToAccountEntry: () -> Unit = {},
     onNavigateToForgotPassword: () -> Unit,
     onLoginSuccess: () -> Unit,
     modifier: Modifier = Modifier
@@ -223,6 +224,10 @@ fun LoginScreen(
             TextButton(onClick = onNavigateToRegister) {
                 Text("Create Account", fontWeight = FontWeight.Bold)
             }
+        }
+
+        TextButton(onClick = onNavigateToAccountEntry) {
+            Text("Switch to University Login")
         }
     }
 }

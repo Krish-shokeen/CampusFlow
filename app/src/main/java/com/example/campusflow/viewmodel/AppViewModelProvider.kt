@@ -14,7 +14,11 @@ object AppViewModelProvider {
     val Factory = viewModelFactory {
         initializer {
             val container = campusFlowApplication().container
-            AuthViewModel(container.authRepository, container.userRepository)
+            AuthViewModel(
+                container.authRepository,
+                container.userRepository,
+                container.universityRepository
+            )
         }
         initializer {
             TaskViewModel(campusFlowApplication().container.taskRepository)
@@ -44,10 +48,24 @@ object AppViewModelProvider {
             )
         }
         initializer {
-            ProfileViewModel(campusFlowApplication().container.userRepository)
+            val container = campusFlowApplication().container
+            ProfileViewModel(container.userRepository, container.universityRepository)
         }
         initializer {
             StatisticsViewModel(campusFlowApplication().container.statisticsRepository)
+        }
+        initializer {
+            ErpViewModel(campusFlowApplication().container.erpRepository)
+        }
+        initializer {
+            val container = campusFlowApplication().container
+            ErpSyncViewModel(container.erpRepository, container.erpSyncRepository)
+        }
+        initializer {
+            UniversityStudentViewModel(campusFlowApplication().container.universityAcademicRepository)
+        }
+        initializer {
+            TeacherAcademicViewModel(campusFlowApplication().container.universityAcademicRepository)
         }
     }
 }
